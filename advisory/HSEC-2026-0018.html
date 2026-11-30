@@ -1,0 +1,96 @@
+<!DOCTYPE HTML><html><html lang="en"><head><meta charset="UTF-8"><base href=".."><link rel="alternate" type="application/atom+xml" href="https://haskell.github.io/security-advisories/atom.xml"><link rel="stylesheet" href="assets/css/default.css"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="Haskell Security advisories"><title>Haskell Security advisories</title></head><body><div class="nav-bar"><ul class="items"><li class=""><a href="by-dates.html">by date</a></li><li class=""><a href="by-packages.html">by package</a></li></ul></div><h1>HSEC-2026-0018</h1><div class="content"><div id="advisory"><h1><code>fromList</code> functions in unordered-containers leak
+elements between calls</h1>
+<p>A <code>HashMap</code> or <code>HashSet</code> built with
+<code>fromList</code> or <code>fromListWith[Key]</code> could contain
+elements that were passed to other calls of the same function. For
+example, with</p>
+<div class="sourceCode" id="cb1"><pre
+class="sourceCode haskell"><code class="sourceCode haskell"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="ot">f ::</span> [<span class="dt">Key</span>] <span class="ot">-&gt;</span> <span class="dt">HashSet</span> <span class="dt">Key</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>f xs <span class="ot">=</span> HashSet.fromList ([a, b] <span class="op">++</span> xs)</span></code></pre></div>
+<p><code>f xs</code> could return a set that also contains elements of
+<code>ys</code> from an earlier call <code>f ys</code>. With
+<code>fromListWith[Key]</code>, values passed to other calls could also
+end up combined into the result: with</p>
+<div class="sourceCode" id="cb2"><pre
+class="sourceCode haskell"><code class="sourceCode haskell"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="ot">g ::</span> [(<span class="dt">Int</span>, <span class="dt">String</span>)] <span class="ot">-&gt;</span> <span class="dt">HashMap</span> <span class="dt">Int</span> <span class="dt">String</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>g kvs <span class="ot">=</span> HashMap.fromListWith (<span class="op">++</span>) ([(<span class="dv">1</span>, <span class="st">&quot;a&quot;</span>), (<span class="dv">2</span>, <span class="st">&quot;b&quot;</span>)] <span class="op">++</span> kvs)</span></code></pre></div>
+<p>three calls of <code>g [(33, "x")]</code> returned <code>"x"</code>,
+<code>"xx"</code> and <code>"xxx"</code> for key 33.</p>
+<p>A call could also replace the value of a shared key for all later
+calls: with</p>
+<div class="sourceCode" id="cb3"><pre
+class="sourceCode haskell"><code class="sourceCode haskell"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="ot">h ::</span> [(<span class="dt">String</span>, <span class="dt">String</span>)] <span class="ot">-&gt;</span> <span class="dt">HashMap</span> <span class="dt">String</span> <span class="dt">String</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>h kvs <span class="ot">=</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>  HashMap.fromListWith <span class="fu">const</span> ([(<span class="st">&quot;role&quot;</span>, <span class="st">&quot;user&quot;</span>), (<span class="st">&quot;theme&quot;</span>, <span class="st">&quot;light&quot;</span>)] <span class="op">++</span> kvs)</span></code></pre></div>
+<p><code>h []</code> returned <code>"admin"</code> for
+<code>"role"</code> after a single call
+<code>h [("role", "admin")]</code>.</p>
+<h2>Impact</h2>
+<p>The results are wrong without any error or warning. A leaked element
+or a replaced value is returned by every later call for as long as the
+shared map is alive, which is often until the process ends. In a server
+where the variable part of the list comes from a request, data from one
+request can therefore show up in the results for other requests. A
+client can plant elements in the maps or sets built for other clients,
+and replace the values of the shared keys, for example defaults that
+each request is meant to override for itself only. What follows from
+that depends on what the application uses the map or set for.</p>
+<p>Leaked elements also accumulate. The shared map grows with every
+leak, and with <code>fromListWith[Key]</code> so can the values in it,
+as in the example <code>g</code>. A client that keeps sending new keys
+can make the process use more and more memory.</p>
+<p>We do not know of an application in which any of this can be
+exploited.</p>
+<h2>Conditions</h2>
+<ul>
+<li>The code is compiled with optimizations. In our tests the results
+were correct with <code>-O0</code> and with
+<code>-fno-full-laziness</code>.</li>
+<li>The list starts with at least two elements that do not depend on the
+variable part and that have different hashes, as <code>a</code> and
+<code>b</code> above. This includes a list literal like
+<code>[a, b, x]</code>. A single shared element, as in
+<code>fromList (a : xs)</code>, is not enough.</li>
+<li>An element leaks only if its hash places it in a part of the map
+that the shared elements already occupy. With the two shared elements
+above, roughly 1 in 16 keys does. An element with the same key as a
+shared element always does.</li>
+</ul>
+<p>Whether a given call site goes wrong also depends on GHC's inlining
+and optimization decisions, so that similar programs can behave
+differently. We have observed wrong results with GHC 8.4.4, 8.10.7,
+9.10.3 and 9.14.1, and none with GHC 7.10.3.</p>
+<h2>Affected functions</h2>
+<ul>
+<li><code>Data.HashMap.Lazy.fromList</code> and
+<code>fromListWith</code>, and <code>Data.HashMap.Strict.fromList</code>
+and <code>fromListWith</code>, since 0.2.0.1</li>
+<li><code>Data.HashMap.Lazy.fromListWithKey</code> and
+<code>Data.HashMap.Strict.fromListWithKey</code>, since their
+introduction in 0.2.11.0</li>
+<li><code>Data.HashSet.fromList</code>, in 0.2.21 only</li>
+</ul>
+<p>The <code>IsList</code> instances are defined with these functions,
+so <code>GHC.Exts.fromList</code> is affected in the same way: at
+<code>HashMap</code> since the instance was added in 0.2.5.0, at
+<code>HashSet</code> in 0.2.21 only.</p>
+<p><code>Data.HashMap.Internal</code>,
+<code>Data.HashMap.Internal.Strict</code> and
+<code>Data.HashSet.Internal</code>, which are exposed since 0.2.12.0,
+export the same functions.</p>
+<h2>Cause</h2>
+<p>These functions inserted the list elements into the map under
+construction in-place, in a pure fold. GHC could therefore build the map
+for the shared elements <code>[a, b]</code> once and share it between
+all calls of <code>f</code>. Each call then inserted its <code>xs</code>
+into that shared map. Depending on the hashes of the elements, some of
+these insertions modified the shared map, so the inserted elements also
+showed up in the results of other calls.</p>
+<h2>Fix</h2>
+<p>Since version 0.2.21.1 each of these functions builds its map
+entirely in <code>ST</code>, so the in-place inserts of one call can
+only affect that call's own map.</p>
+<p>Downgrading from 0.2.21 to 0.2.20.1 only helps for
+<code>Data.HashSet.fromList</code>.</p>
+<h2>Credits</h2>
+<p>Reported by naso-sbl. Fixed by David Feuer and Simon Jakobi.</p><h3>Info</h3><dl><dt>Published</dt><dd>November 30, 2026</dd><dt>Modified</dt><dd>November 30, 2026</dd><dt>CAPECs</dt><dd><i>&lt; none &gt;</i></dd><dt>CWEs</dt><dd><a href="https://cwe.mitre.org/data/definitions/471.html">471</a></dd><dt>Keywords</dt><dd>hashmap, hashset, mutation, integrity</dd><dt>Aliases</dt><dd><i>&lt; none &gt;</i></dd><dt>Related</dt><dd><i>&lt; none &gt;</i></dd><dt>References</dt><dd><a href="https://github.com/haskell-unordered-containers/unordered-containers/issues/601">[REPORT] https://github.com/haskell-unordered-containers/unordered-containers/issues/601</a></dd><dd><a href="https://github.com/haskell-unordered-containers/unordered-containers/pull/602">[FIX] https://github.com/haskell-unordered-containers/unordered-containers/pull/602</a></dd><dd><a href="https://github.com/haskell-unordered-containers/unordered-containers/commit/7e08bbe7916b1cbafbea9470c069823c91f7a2dd">[INTRODUCED] https://github.com/haskell-unordered-containers/unordered-containers/commit/7e08bbe7916b1cbafbea9470c069823c91f7a2dd</a></dd><dd><a href="https://github.com/haskell-unordered-containers/unordered-containers/commit/e67e3c7b3e849b63c8dd577cc058937b35b5270c">[INTRODUCED] https://github.com/haskell-unordered-containers/unordered-containers/commit/e67e3c7b3e849b63c8dd577cc058937b35b5270c</a></dd><dd><a href="https://github.com/haskell-unordered-containers/unordered-containers/commit/0d0697e597f6b53eeb2f82aa1321f5f63d784682">[INTRODUCED] https://github.com/haskell-unordered-containers/unordered-containers/commit/0d0697e597f6b53eeb2f82aa1321f5f63d784682</a></dd></dl><h4>Affected</h4><h5><a href="https://hackage.haskell.org/package/unordered-containers"><code>@hackage/unordered-containers</code></a></h5><dl><dt>CVSS</dt><dd>CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:L</dd><dt>Versions</dt><dd><code>&gt;=0.2.0.1 &amp;&amp; &lt;0.2.21.1</code></dd><dt>Declarations</dt><dd><code>Data.HashMap.Lazy.fromList</code>: <code>&gt;=0.2.0.1 &amp;&amp; &lt;0.2.21.1</code></dd><dd><code>Data.HashMap.Lazy.fromListWith</code>: <code>&gt;=0.2.0.1 &amp;&amp; &lt;0.2.21.1</code></dd><dd><code>Data.HashMap.Lazy.fromListWithKey</code>: <code>&gt;=0.2.11.0 &amp;&amp; &lt;0.2.21.1</code></dd><dd><code>Data.HashMap.Strict.fromList</code>: <code>&gt;=0.2.0.1 &amp;&amp; &lt;0.2.21.1</code></dd><dd><code>Data.HashMap.Strict.fromListWith</code>: <code>&gt;=0.2.0.1 &amp;&amp; &lt;0.2.21.1</code></dd><dd><code>Data.HashMap.Strict.fromListWithKey</code>: <code>&gt;=0.2.11.0 &amp;&amp; &lt;0.2.21.1</code></dd><dd><code>Data.HashSet.fromList</code>: <code>&gt;=0.2.21 &amp;&amp; &lt;0.2.21.1</code></dd><dd><code>instance IsList (HashMap k v)</code>: <code>&gt;=0.2.5.0 &amp;&amp; &lt;0.2.21.1</code></dd><dd><code>instance IsList (HashSet a)</code>: <code>&gt;=0.2.21 &amp;&amp; &lt;0.2.21.1</code></dd><dt>Affected APIs</dt><dd><i>&lt; none &gt;</i></dd></dl></div></div><footer><div class="HF">This site is a project of <a href="https://haskell.foundation" target="_blank" rel="noopener noreferrer">The Haskell Foundation</a>.</div></footer></body></html></html>
