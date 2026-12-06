@@ -1,0 +1,67 @@
+<!DOCTYPE HTML><html><html lang="en"><head><meta charset="UTF-8"><base href=".."><link rel="alternate" type="application/atom+xml" href="https://haskell.github.io/security-advisories/atom.xml"><link rel="stylesheet" href="assets/css/default.css"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="Haskell Security advisories"><title>Haskell Security advisories</title></head><body><div class="nav-bar"><ul class="items"><li class=""><a href="by-dates.html">by date</a></li><li class=""><a href="by-packages.html">by package</a></li></ul></div><h1>HSEC-2026-0019</h1><div class="content"><div id="advisory"><h1>Signed-byte malleability and deferred exception in
+decodeSignedObject</h1>
+<p><code>decodeSignedObject</code> (and so
+<code>decodeSignedCertificate</code> and <code>decodeSignedCRL</code>)
+decoded a signed object with BER and rebuilt the bytes covered by the
+signature by re-serialising the decoded ASN.1 events with
+<code>Data.ASN1.BinaryEncoding.Raw.toByteString</code>, lazily. It did
+not take them from the input. This had two consequences.</p>
+<h2>Differently encoded copies of a certificate keep a valid
+signature</h2>
+<p>The re-serialisation writes long-form lengths with the fewest octets,
+writes tags in their short form, and writes nothing for end-of-contents,
+so several encodings of the same <code>tbsCertificate</code> produce the
+same signed bytes. Other parts that the signature does not cover were
+accepted in non-DER form too. Starting from a genuine certificate, each
+of the following produced a certificate whose <code>getSignedData</code>
+and signature were identical to the original's, so signature
+verification succeeded, while the encoding and
+<code>getFingerprint</code> differed:</p>
+<ul>
+<li>a non-minimal long-form length, or a high-tag-number tag, on the
+<code>tbsCertificate</code> SEQUENCE;</li>
+<li>the outer Certificate SEQUENCE made indefinite-length, given a
+high-tag-number tag, or preceded by an end-of-contents header;</li>
+<li>a non-minimal length or high-tag-number tag on the
+<code>signatureAlgorithm</code> SEQUENCE;</li>
+<li>a non-minimal length on the signature BIT STRING, or an unused-bits
+octet of <code>0x30</code> (ASCII <code>'0'</code>) instead of
+<code>0x00</code>.</li>
+</ul>
+<p>Anyone holding a certificate can therefore make copies with new
+fingerprints that pass signature verification. This can defeat
+fingerprint denylists and deduplication or caching keyed on the
+encoding. It does not allow changing any signed field (subject, key,
+validity, extensions, serial number), it does not get past a fingerprint
+allowlist, SPKI pinning or serial-based revocation, and TLS
+authentication still needs the private key. RFC 5280 requires DER for
+certificates for this reason.</p>
+<h2>A successfully decoded certificate can throw later</h2>
+<p>A certificate containing a malformed long-form length inside an
+indefinite-length construction decoded as <code>Right</code>, but the
+re-serialisation could not encode the decoded length. Forcing the signed
+bytes (<code>getSignedData</code>, or <code>show</code> of the
+<code>SignedExact</code>) then threw the pure exception
+<code>putLength: long length is negative</code>. No valid signature is
+needed to trigger it.</p>
+<p>This is an availability issue for programs that force the value
+outside an exception handler, for example when logging a received
+certificate or loading a certificate store.
+<code>crypton-x509-validation</code> evaluates signature verification
+under <code>tryPure</code> and reports <code>SignatureInvalid</code>,
+and <code>tls</code> catches handshake failures, so default TLS clients
+and servers are not known to be affected.</p>
+<h2>Fix</h2>
+<p>crypton-x509 1.11.1 takes the signed bytes from the input as
+received, so an altered <code>tbsCertificate</code> header now fails
+signature verification and <code>getSignedData</code> no longer throws.
+It also requires everything the signature does not cover (the outer
+SEQUENCE, which must span the whole input, the
+<code>signatureAlgorithm</code> and its contents, and the signature BIT
+STRING) to be in DER, with an unused-bits octet of <code>0x00</code>;
+such variants are now rejected when decoding.</p>
+<p>The unmaintained <code>x509</code> package has the same code since at
+least 1.4.0 and has no fixed release; users should move to
+<code>crypton-x509</code> &gt;= 1.11.1.</p>
+<p>Reported by José Lorenzo Rodríguez (Kronor). Fixed by Kazu
+Yamamoto.</p><h3>Info</h3><dl><dt>Published</dt><dd>December 06, 2026</dd><dt>Modified</dt><dd>December 06, 2026</dd><dt>CAPECs</dt><dd><i>&lt; none &gt;</i></dd><dt>CWEs</dt><dd><a href="https://cwe.mitre.org/data/definitions/347.html">347</a></dd><dd><a href="https://cwe.mitre.org/data/definitions/248.html">248</a></dd><dt>Keywords</dt><dd>x509, certificate, asn1, der, ber, malleability, fingerprint, dos</dd><dt>Aliases</dt><dd><i>&lt; none &gt;</i></dd><dt>Related</dt><dd><i>&lt; none &gt;</i></dd><dt>References</dt><dd><a href="https://hackage.haskell.org/package/crypton-x509">[PACKAGE] https://hackage.haskell.org/package/crypton-x509</a></dd><dd><a href="https://github.com/kazu-yamamoto/crypton-certificate/commit/92181cd43f16d4200ded832ea64fdd57b1ed9ce8">[FIX] https://github.com/kazu-yamamoto/crypton-certificate/commit/92181cd43f16d4200ded832ea64fdd57b1ed9ce8</a></dd><dd><a href="https://github.com/kazu-yamamoto/crypton-certificate/commit/6ee5635a1e36e1e63aedbdc1e26e7650d565a1f8">[FIX] https://github.com/kazu-yamamoto/crypton-certificate/commit/6ee5635a1e36e1e63aedbdc1e26e7650d565a1f8</a></dd></dl><h4>Affected</h4><h5><a href="https://hackage.haskell.org/package/crypton-x509"><code>@hackage/crypton-x509</code></a></h5><dl><dt>CVSS</dt><dd>CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:L</dd><dt>Versions</dt><dd><code>&gt;=1.7.6 &amp;&amp; &lt;1.11.1</code></dd><dt>Declarations</dt><dd><i>&lt; none &gt;</i></dd><dt>Affected APIs</dt><dd><code>Data.X509</code>.<code>decodeSignedObject</code></dd><dd><code>Data.X509</code>.<code>decodeSignedCertificate</code></dd><dd><code>Data.X509</code>.<code>decodeSignedCRL</code></dd></dl><h5><a href="https://hackage.haskell.org/package/x509"><code>@hackage/x509</code></a></h5><dl><dt>CVSS</dt><dd>CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:L</dd><dt>Versions</dt><dd><code>&gt;=1.4.0</code></dd><dt>Declarations</dt><dd><i>&lt; none &gt;</i></dd><dt>Affected APIs</dt><dd><code>Data.X509</code>.<code>decodeSignedObject</code></dd><dd><code>Data.X509</code>.<code>decodeSignedCertificate</code></dd><dd><code>Data.X509</code>.<code>decodeSignedCRL</code></dd></dl></div></div><footer><div class="HF">This site is a project of <a href="https://haskell.foundation" target="_blank" rel="noopener noreferrer">The Haskell Foundation</a>.</div></footer></body></html></html>
