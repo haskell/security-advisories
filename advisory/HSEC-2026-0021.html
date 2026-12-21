@@ -1,0 +1,18 @@
+<!DOCTYPE HTML><html><html lang="en"><head><meta charset="UTF-8"><base href=".."><link rel="alternate" type="application/atom+xml" href="https://haskell.github.io/security-advisories/atom.xml"><link rel="stylesheet" href="assets/css/default.css"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="Haskell Security advisories"><title>Haskell Security advisories</title></head><body><div class="nav-bar"><ul class="items"><li class=""><a href="by-dates.html">by date</a></li><li class=""><a href="by-packages.html">by package</a></li></ul></div><h1>HSEC-2026-0021</h1><div class="content"><div id="advisory"><h1>Arbitrary file write via double-encoded media paths (incomplete fix
+for CVE-2023-35936)</h1>
+<p>The fix for CVE-2023-35936 (HSEC-2023-0014) in pandoc 3.1.4 was
+incomplete. When pandoc writes extracted media, using
+<code>--extract-media</code> or when producing PDF output, it
+URL-unescapes the media path. Pandoc 3.1.4 refused media names
+containing <code>..</code>, but did not account for names that were
+percent-encoded twice. An image element whose URL carries a
+double-encoded path, such as <code>%252f%252e%252e%252f</code>, passes
+that check and is decoded to <code>../</code> when the file is written.
+This lets an attacker create or overwrite files outside the destination
+directory, with the privileges of the pandoc process.</p>
+<p>Only systems that pass untrusted input to pandoc and use
+<code>--extract-media</code> or PDF output are affected.</p>
+<p>The fix, released in pandoc 3.1.6, falls back to the SHA1 hash of the
+contents as the file name when the unescaped name or extension still
+contains a <code>%</code>, just as it already did for names containing
+<code>..</code>.</p><h3>Info</h3><dl><dt>Published</dt><dd>December 21, 2026</dd><dt>Modified</dt><dd>December 21, 2026</dd><dt>CAPECs</dt><dd><i>&lt; none &gt;</i></dd><dt>CWEs</dt><dd><a href="https://cwe.mitre.org/data/definitions/22.html">22</a></dd><dt>Keywords</dt><dd>file write, path traversal</dd><dt>Aliases</dt><dd>CVE-2023-38745</dd><dt>Related</dt><dd>HSEC-2023-0014, CVE-2023-35936, GHSA-xj5q-fv23-575g</dd><dt>References</dt><dd><a href="https://github.com/jgm/pandoc/commit/eddedbfc14916aa06fc01ff04b38aeb30ae2e625">[FIX] https://github.com/jgm/pandoc/commit/eddedbfc14916aa06fc01ff04b38aeb30ae2e625</a></dd><dd><a href="https://nvd.nist.gov/vuln/detail/CVE-2023-38745">[ADVISORY] https://nvd.nist.gov/vuln/detail/CVE-2023-38745</a></dd><dd><a href="https://lists.debian.org/debian-lts-announce/2023/07/msg00029.html">[ADVISORY] https://lists.debian.org/debian-lts-announce/2023/07/msg00029.html</a></dd></dl><h4>Affected</h4><h5><a href="https://hackage.haskell.org/package/pandoc"><code>@hackage/pandoc</code></a></h5><dl><dt>CVSS</dt><dd>CVSS:3.1/AV:L/AC:H/PR:N/UI:R/S:U/C:N/I:H/A:H</dd><dt>Versions</dt><dd><code>&gt;=1.13 &amp;&amp; &lt;3.1.6</code></dd><dt>Declarations</dt><dd><i>&lt; none &gt;</i></dd><dt>Affected APIs</dt><dd><i>&lt; none &gt;</i></dd></dl></div></div><footer><div class="HF">This site is a project of <a href="https://haskell.foundation" target="_blank" rel="noopener noreferrer">The Haskell Foundation</a>.</div></footer></body></html></html>

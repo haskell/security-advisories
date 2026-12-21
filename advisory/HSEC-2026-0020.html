@@ -1,0 +1,24 @@
+<!DOCTYPE HTML><html><html lang="en"><head><meta charset="UTF-8"><base href=".."><link rel="alternate" type="application/atom+xml" href="https://haskell.github.io/security-advisories/atom.xml"><link rel="stylesheet" href="assets/css/default.css"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="Haskell Security advisories"><title>Haskell Security advisories</title></head><body><div class="nav-bar"><ul class="items"><li class=""><a href="by-dates.html">by date</a></li><li class=""><a href="by-packages.html">by package</a></li></ul></div><h1>HSEC-2026-0020</h1><div class="content"><div id="advisory"><h1>XSS via unescaped add-form autocomplete suggestions in
+<em>hledger-web</em></h1>
+<p>The add form of <em>hledger-web</em> uses typeahead.js to suggest
+account names and transaction descriptions taken from the journal. Its
+default suggestion template concatenates each value into HTML without
+escaping, so an account name or description containing markup is
+rendered as markup in the completion list. Every matching suggestion is
+rendered as soon as the list opens, so ordinary use of the add form is
+enough to trigger it.</p>
+<p>Journal data does not always come from the person viewing it. A
+counterparty who can choose the text of a payment (a bank transfer memo,
+a payee name) can get a payload into the journal through CSV import. The
+script then runs in <em>hledger-web</em>'s origin, where it can read the
+whole journal and submit new transactions, or overwrite journal files
+when edit access (<code>--allow=edit</code>) is enabled. This also
+affects instances that only listen on localhost or sit behind an
+authenticating proxy, since the script runs inside the user's own
+browser session.</p>
+<p>The fix, released in <em>hledger-web</em> 1.52.2, renders each
+suggestion with an explicit template that sets the element's text
+content. <em>hledger-web</em> 2.0 no longer uses typeahead.js and is not
+affected.</p>
+<p>Workaround: run <em>hledger-web</em> with <code>--allow=view</code>,
+which does not render the add form or its completion data.</p><h3>Info</h3><dl><dt>Published</dt><dd>December 21, 2026</dd><dt>Modified</dt><dd>December 21, 2026</dd><dt>CAPECs</dt><dd><i>&lt; none &gt;</i></dd><dt>CWEs</dt><dd><a href="https://cwe.mitre.org/data/definitions/79.html">79</a></dd><dt>Keywords</dt><dd>web, xss, autocomplete</dd><dt>Aliases</dt><dd>GHSA-538p-cvc4-4qjm</dd><dt>Related</dt><dd><i>&lt; none &gt;</i></dd><dt>References</dt><dd><a href="https://github.com/hledgerorg/hledger/security/advisories/GHSA-538p-cvc4-4qjm">[ADVISORY] https://github.com/hledgerorg/hledger/security/advisories/GHSA-538p-cvc4-4qjm</a></dd><dd><a href="https://github.com/hledgerorg/hledger/issues/2698">[REPORT] https://github.com/hledgerorg/hledger/issues/2698</a></dd><dd><a href="https://github.com/hledgerorg/hledger/commit/773b7d096ef92a639c915d86eab95a230e9317d0">[FIX] https://github.com/hledgerorg/hledger/commit/773b7d096ef92a639c915d86eab95a230e9317d0</a></dd><dd><a href="https://github.com/hledgerorg/hledger/releases/tag/1.52.2">[WEB] https://github.com/hledgerorg/hledger/releases/tag/1.52.2</a></dd></dl><h4>Affected</h4><h5><a href="https://hackage.haskell.org/package/hledger-web"><code>@hackage/hledger-web</code></a></h5><dl><dt>CVSS</dt><dd>CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:N</dd><dt>Versions</dt><dd><code>&gt;=0.24 &amp;&amp; &lt;1.52.2</code></dd><dt>Declarations</dt><dd><i>&lt; none &gt;</i></dd><dt>Affected APIs</dt><dd><i>&lt; none &gt;</i></dd></dl></div></div><footer><div class="HF">This site is a project of <a href="https://haskell.foundation" target="_blank" rel="noopener noreferrer">The Haskell Foundation</a>.</div></footer></body></html></html>
